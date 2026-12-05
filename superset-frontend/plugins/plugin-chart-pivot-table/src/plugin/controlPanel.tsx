@@ -152,8 +152,21 @@ const config: ControlPanelConfig = {
             name: 'series_limit',
             config: {
               ...sharedControls.series_limit,
+              description: t(
+                'Limits the number of row values that get displayed, ranked ' +
+                  'by Sort by (or the first metric) in the Sort Descending ' +
+                  'direction.',
+              ),
               visibility: ({ form_data }) =>
-                !form_data.datasource?.endsWith('__semantic_view'),
+                !form_data.datasource?.endsWith('__semantic_view') &&
+                // A series limit has nothing to limit without dimensions on
+                // the displayed rows (transposed pivots show the columns
+                // control on the rows instead).
+                ensureIsArray(
+                  form_data.transposePivot
+                    ? form_data.groupbyColumns
+                    : form_data.groupbyRows,
+                ).length > 0,
             },
           },
         ],
@@ -172,7 +185,8 @@ const config: ControlPanelConfig = {
             },
           },
         ],
-        // TODO(kgabryje): add series_columns control after control panel is redesigned to avoid clutter
+        // The series columns are derived from the displayed row dimensions
+        // in buildQuery.ts, so no separate series_columns control is needed.
         [
           {
             name: 'series_limit_metric',

@@ -22,7 +22,11 @@ import {
   QueryObject,
   TimeGranularity,
 } from '@superset-ui/core';
-import { ControlPanelsContainerProps } from '@superset-ui/chart-controls';
+import {
+  ControlPanelsContainerProps,
+  ControlPanelSectionConfig,
+  ControlSetItem,
+} from '@superset-ui/chart-controls';
 import buildQuery from '../../src/plugin/buildQuery';
 import controlPanel from '../../src/plugin/controlPanel';
 import { MetricsLayoutEnum, PivotTableQueryFormData } from '../../src/types';
@@ -67,6 +71,98 @@ const formData: PivotTableQueryFormData = {
   temporal_columns_lookup: { col1: true },
   currencyFormat: { symbol: 'USD', symbolPosition: 'prefix' },
 };
+
+test('series limit sends the displayed row dimensions as series_columns', () => {
+  // formData has transposePivot on, so the displayed rows are groupbyColumns.
+  // col1 is a grained date, so it is sent as the same BASE_AXIS adhoc column
+  // the query selects -- the backend ranks series by that column's label.
+  const query = buildQuery({ ...formData, series_limit: 10 }).queries[0];
+  expect(query.series_limit).toBe(10);
+  expect(query.series_columns).toEqual([
+    {
+      columnType: 'BASE_AXIS',
+      expressionType: 'SQL',
+      label: 'col1',
+      sqlExpression: 'col1',
+      timeGrain: 'P1M',
+    },
+    'col2',
+  ]);
+});
+
+test('series limit follows the displayed rows when not transposed', () => {
+  const query = buildQuery({
+    ...formData,
+    transposePivot: false,
+    series_limit: 10,
+  }).queries[0];
+  expect(query.series_limit).toBe(10);
+  expect(query.series_columns).toEqual(['row1', 'row2']);
+});
+
+test('no row dimensions means no series_columns, so the limit is ignored', () => {
+  const query = buildQuery({
+    ...formData,
+    transposePivot: false,
+    groupbyRows: [],
+    series_limit: 10,
+  }).queries[0];
+  expect(query.series_columns).toBeUndefined();
+});
+
+test('pivot hides the Series limit control when there are no row dimensions', () => {
+  const control = controlPanel.controlPanelSections
+    .flatMap(
+      (section: ControlPanelSectionConfig | null) =>
+        section?.controlSetRows ?? [],
+    )
+    .flat()
+    .find(
+      (item: ControlSetItem) =>
+        item !== null &&
+        typeof item === 'object' &&
+        'name' in item &&
+        item.name === 'series_limit',
+    );
+  if (!control || typeof control === 'string' || !('config' in control)) {
+    throw new Error('Series limit control is missing');
+  }
+  if (!control.config.visibility) {
+    throw new Error('Series limit visibility is missing');
+  }
+  const controlProps: ControlPanelsContainerProps = {
+    actions: { setDatasource: jest.fn() },
+    controls: {},
+    exportState: {},
+    form_data: formData,
+  };
+  // No dimensions on the displayed rows: the control has nothing to limit.
+  expect(
+    control.config.visibility(
+      {
+        ...controlProps,
+        form_data: {
+          ...formData,
+          transposePivot: false,
+          groupbyRows: [],
+        },
+      },
+      {},
+    ),
+  ).toBe(false);
+  // Rows present: the control applies to them.
+  expect(control.config.visibility(controlProps, {})).toBe(true);
+  // Transposed pivot: the displayed rows come from the columns control.
+  expect(
+    control.config.visibility(
+      {
+        ...controlProps,
+        form_data: { ...formData, transposePivot: true, groupbyRows: [] },
+      },
+      {},
+    ),
+  ).toBe(true);
+});
 
 test('semantic pivot drops a saved series limit without changing SQL pivots', () => {
   const semanticQuery = buildQuery({

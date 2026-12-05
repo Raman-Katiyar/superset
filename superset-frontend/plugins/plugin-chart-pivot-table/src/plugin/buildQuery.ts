@@ -134,12 +134,30 @@ export default function buildQuery(formData: PivotTableQueryFormData) {
     } else if (Array.isArray(metrics) && metrics[0]) {
       orderBy = [[metrics[0], !order_desc]];
     }
+    // The Series limit ranks and limits the series on the rows, so send the
+    // displayed row dimensions as `series_columns`: the backend only applies
+    // a series limit when the query has series columns, and a pivot query
+    // is not a timeseries query, so without this the limit is silently
+    // ignored. Transposed pivots limit whatever is displayed on the rows.
+    // The columns are derived with the same temporal handling as the query
+    // columns above, so a grained date dimension matches by label.
+    // Semantic views do not support series limits: the control is hidden
+    // for them and buildQueryContext drops a saved limit when the query has
+    // no series columns, so only send series columns for SQL pivots.
+    const seriesColumns = isSemanticView
+      ? []
+      : getQueryColumns(
+          { rows: fullGroupby.rows, columns: [] },
+          formData,
+          time_grain_sqla,
+        );
     return [
       {
         ...baseQueryObject,
         ...(isSemanticView ? { row_limit: semanticRowLimit } : {}),
         orderby: orderBy,
         columns: fullColumns,
+        ...(seriesColumns.length ? { series_columns: seriesColumns } : {}),
         ...(groupingSets ? { grouping_sets: groupingSets } : {}),
       },
     ];
